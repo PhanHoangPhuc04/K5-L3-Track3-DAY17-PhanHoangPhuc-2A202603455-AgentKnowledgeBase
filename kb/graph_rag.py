@@ -140,17 +140,19 @@ def textualize(g, question: str, nodes: set[str], edges: list[tuple]) -> tuple[s
                 cites[slug] = cites.get(slug, 0) + 1
         if len(facts) >= MAX_FACTS:
             break
-    reached = [n[5:] for n in nodes if n.startswith("page:")]
-    order = sorted(set(reached) | set(cites), key=lambda s: (-cites.get(s, 0), s))[:MAX_PAGES]
+    reached = set(n[5:] for n in nodes if n.startswith("page:")) | set(cites)
     retr = get_retriever()
     scores = retr.bm25.scores(tokenize(question))
     best: dict[str, int] = {}
     for i, c in enumerate(retr.chunks):
-        if c["slug"] in order and (c["slug"] not in best or scores[i] > scores[best[c["slug"]]]):
+        if c["slug"] in reached and (c["slug"] not in best or scores[i] > scores[best[c["slug"]]]):
             best[c["slug"]] = i
+    # most-cited pages first; ties broken by how well the page's best chunk matches the question
+    order = sorted((s for s in reached if s in best),
+                   key=lambda s: (-cites.get(s, 0), -scores[best[s]], s))[:MAX_PAGES]
     passages = [f"[{s}] {retr.chunks[best[s]]['text']}" for s in order if s in best]
     context = "Knowledge graph facts:\n" + ("\n".join(facts) or "(none)") + "\n\nPassages:\n\n" + "\n\n".join(passages)
-    return context, [s for s in order if s in best]
+    return context, order
 
 
 # --------------------------------------------------------------------------- answer
